@@ -1,34 +1,74 @@
-'use client'
+
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import CategorySlider from "@/src/components/vote/CategorySlider";
-import VotingClosed from "@/src/components/vote/VotingClosed";
-import VotingCountdown from "@/src/components/vote/VotingCountDown";
 import { CATEGORIES } from "@/src/constants/categories";
 import { useVoteStore } from "@/src/store/vote-store";
-import { useRouter } from "next/navigation";
+import { useLocation } from "@/hooks/useLocation";
+import { useVotedCategories } from "@/hooks/useVoteCategories";
+
+import { getFingerprint, getDeviceId } from "@/lib/fingerprint";
+import { getVoteToken } from "@/services/vote";
 
 export default function CategoriesPage() {
   const router = useRouter();
 
-  const votedCategories = useVoteStore(
-    (state) => state.votedCategories
-  );
-
   const setSelectedCategory = useVoteStore(
     (state) => state.setSelectedCategory
   );
-// const votingStart = new Date("2026-06-20T23:59:00");
-// const now = new Date();
 
-// if (now < votingStart) {
-//   return <VotingCountdown/>;
-// }
-const votingEnd = new Date("2026-06-28T06:00:00");
-const now = new Date();
+  const { location, loading: locationLoading } = useLocation();
 
-// if (now >= votingEnd) {
-//   return <VotingClosed/>;
-// }
+  const [fingerprint, setFingerprint] = useState("");
+  const [deviceId, setDeviceId] = useState("");
+  const [voteToken, setVoteToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function initializeIdentity() {
+      try {
+        const fp = await getFingerprint();
+        const device = getDeviceId();
+        const token = getVoteToken();
+
+        setFingerprint(fp);
+        setDeviceId(device);
+        setVoteToken(token);
+      } catch (error) {
+        console.error("Unable to initialize voter identity:", error);
+      }
+    }
+
+    initializeIdentity();
+  }, []);
+
+  const {
+    votedCategories,
+    loading: votesLoading,
+  } = useVotedCategories(
+    fingerprint,
+    deviceId,
+    voteToken,
+    location?.countryCode || ""
+  );
+
+  const isLoading =
+    locationLoading ||
+    !fingerprint ||
+    !deviceId ||
+    !location?.countryCode ||
+    votesLoading;
+
+  // Keep the category slider from showing incorrect voting status
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-current border-t-transparent" />
+      </div>
+    );
+  }
 
   return (
     <CategorySlider

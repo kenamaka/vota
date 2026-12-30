@@ -1,49 +1,71 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 
 export function useVotedCategories(
   fingerprintId: string,
   deviceId: string,
-  voteToken: string | null
+  voteToken: string | null,
+  countryCode: string
 ) {
   const [votedCategories, setVotedCategories] =
     useState<string[]>([]);
+
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!fingerprintId || !deviceId) return;
+  const load = useCallback(async () => {
+    if (!fingerprintId || !deviceId || !countryCode) {
+      setVotedCategories([]);
+      setLoading(false);
+      return;
+    }
 
-    load();
-  }, [fingerprintId, deviceId]);
-
-  async function load() {
     setLoading(true);
+
+    const conditions = [
+      `fingerprint_id.eq.${fingerprintId}`,
+      `device_id.eq.${deviceId}`,
+    ];
+
+    if (voteToken) {
+      conditions.push(`vote_token.eq.${voteToken}`);
+    }
 
     const { data, error } = await supabase
       .from("votes")
       .select("category")
-      .or(
-        voteToken
-          ? `fingerprint_id.eq.${fingerprintId},device_id.eq.${deviceId},vote_token.eq.${voteToken}`
-          : `fingerprint_id.eq.${fingerprintId},device_id.eq.${deviceId}`
-      );
+      .eq("country_code", countryCode.toUpperCase())
+      .or(conditions.join(","));
 
     if (error) {
-      console.error(error);
+      console.error("Unable to load voted categories:", error);
       setVotedCategories([]);
       setLoading(false);
       return;
     }
 
     const unique = Array.from(
-      new Set(data?.map((v) => v.category))
+      new Set(data?.map((vote) => vote.category))
     );
 
     setVotedCategories(unique);
     setLoading(false);
-  }
+  }, [
+    fingerprintId,
+    deviceId,
+    voteToken,
+    countryCode,
+  ]);
 
-  return { votedCategories, loading, refresh: load };
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return {
+    votedCategories,
+    loading,
+    refresh: load,
+  };
 }

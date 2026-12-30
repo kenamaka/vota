@@ -1,10 +1,10 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { fetchCandidates } from "@/services/vote";
-
-import { Candidate } from "@/types/candidate";
+import type { Candidate } from "@/types/candidate";
 
 interface UseCandidatesReturn {
   candidates: Candidate[];
@@ -13,34 +13,43 @@ interface UseCandidatesReturn {
 }
 
 export function useCandidates(
-  category?: string
+  category?: string,
+  countryCode?: string,
+  voterState?: string,
+  constituency?: string
 ): UseCandidatesReturn {
-  const [candidates, setCandidates] =
-    useState<Candidate[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const [loading, setLoading] =
-    useState(true);
+  const loadCandidates = useCallback(async () => {
+    if (!category || !countryCode) {
+      setCandidates([]);
+      setLoading(false);
+      return;
+    }
 
-  useEffect(() => {
-    loadCandidates();
-  }, [category]);
-
-  async function loadCandidates() {
     try {
       setLoading(true);
 
       const data = await fetchCandidates(
-        category ?? ""
+        category,
+        countryCode,
+        voterState ?? "",
+        constituency
       );
 
-      setCandidates(data || []);
+      setCandidates(data ?? []);
     } catch (error) {
-      console.error(error);
+      console.error("Unable to fetch candidates:", error);
       setCandidates([]);
     } finally {
       setLoading(false);
     }
-  }
+  }, [category, countryCode, voterState, constituency]);
+
+  useEffect(() => {
+    loadCandidates();
+  }, [loadCandidates]);
 
   return {
     candidates,

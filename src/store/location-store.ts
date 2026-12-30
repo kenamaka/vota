@@ -1,3 +1,4 @@
+
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -60,7 +61,6 @@ export const useLocationStore = create<LocationState>()(
     }),
     {
       name: "election-location-storage",
-
       skipHydration: true,
 
       partialize: (state) => ({
@@ -68,7 +68,11 @@ export const useLocationStore = create<LocationState>()(
         lastUpdated: state.lastUpdated,
       }),
 
-      onRehydrateStorage: () => (state) => {
+      onRehydrateStorage: () => (state, error) => {
+        if (error) {
+          console.error("Location hydration failed:", error);
+        }
+
         state?.setHydrated(true);
       },
     }
