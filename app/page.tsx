@@ -3,34 +3,49 @@
 import { useRouter } from "next/navigation";
 
 import SplashScreen from "@/src/components/vote/SplashScreen";
-import VotingClosed from "@/src/components/vote/VotingClosed";
-
-import { CATEGORIES } from "@/src/constants/categories";
-import { useVoteStore } from "@/src/store/vote-store";
+import { useLocation } from "@/hooks/useLocation";
 
 export default function VotePage() {
   const router = useRouter();
 
-  const votedCategories = useVoteStore(
-    (state) => state.votedCategories
-  );
+  const { location, loading, error } = useLocation();
 
-  const completedCategories = votedCategories.length;
-  const totalCategories = CATEGORIES.length;
+  // Wait for location detection
+  if (loading || !location) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0F0E0B] text-white">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-[#F5B731]" />
 
-  const votingEnd = new Date("2026-06-28T06:00:00");
-  const now = new Date();
+          <p className="text-sm font-semibold tracking-wide text-white/70">
+            Detecting your location...
+          </p>
 
-  // Check whether voting has ended
-  // if (now >= votingEnd) {
-  //   return <VotingClosed />;
-  // }
+          {error && (
+            <p className="mt-3 text-sm text-red-400">
+              {error}
+            </p>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <SplashScreen
-      completedCategories={completedCategories}
-      totalCategories={totalCategories}
-      onStart={() => router.push("/categories")}
+      city={location.city}
+      country={location.country}
+      localElection={null}
+      availableElections={[]}
+      onStart={(election) => {
+        router.push(
+          `/categories?country=${encodeURIComponent(
+            election.countryCode
+          )}&election=${encodeURIComponent(
+            election.electionId
+          )}`
+        );
+      }}
     />
   );
 }
