@@ -1,10 +1,6 @@
 
 import * as cheerio from "cheerio";
 
-// ========================================
-// TYPES
-// ========================================
-
 export interface ParsedLink {
   text: string;
   url: string;
@@ -18,16 +14,15 @@ export interface ParsedHtmlData {
   sourceUrl: string;
   finalUrl: string;
   retrievedAt: string;
-
   title: string;
   description: string;
   headings: string[];
   pageText: string;
-
   links: ParsedLink[];
   embeddedJson: unknown[];
-
   wordCount: number;
+  publishedAt: string | null;
+  articleText: string;
 }
 
 export interface HtmlParserResult {
@@ -36,19 +31,11 @@ export interface HtmlParserResult {
   message: string;
 }
 
-// ========================================
-// HELPERS
-// ========================================
-
 function normalizeText(value: string): string {
   return value
-    .replace(/\s+/g, " ")
     .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
-}
-
-function isUsefulText(value: string): boolean {
-  return value.length >= 2;
 }
 
 function parseJsonSafely(value: string): unknown | null {
@@ -59,118 +46,81 @@ function parseJsonSafely(value: string): unknown | null {
   }
 }
 
-function getEmbeddedJson(
-  $: cheerio.CheerioAPI
-): unknown[] {
-  const embeddedJson: unknown[] = [];
+function extractEmbeddedJson($: cheerio.CheerioAPI): unknown[] {
+  const result: unknown[] = [];
 
-  // ------------------------------------
-  // 1. Extract application/json scripts
-  // ------------------------------------
-
-  $('script[type="application/json"]').each(
-    (_, element) => {
+  $('script[type="application/json"], script[type="application/ld+json"], script#__NEXT_DATA__, script#__NUXT_DATA__')
+    .each((_, element) => {
       const raw = $(element).html();
-
       if (!raw) return;
 
       const parsed = parseJsonSafely(raw);
+      if (parsed !== null) result.push(parsed);
+    });
 
-      if (parsed !== null) {
-        embeddedJson.push({
-          type: "application_json",
-          data: parsed,
-        });
-      }
-    }
-  );
-
-  // ------------------------------------
-  // 2. Extract Nuxt payload
-  // ------------------------------------
-
-  $('script[id="__NUXT_DATA__"]').each(
-    (_, element) => {
-      const raw = $(element).html();
-
-      if (!raw) return;
-
-      const parsed = parseJsonSafely(raw);
-
-      if (parsed !== null) {
-        embeddedJson.push({
-          type: "nuxt_payload",
-          data: parsed,
-        });
-      }
-    }
-  );
-
-  // ------------------------------------
-  // 3. Extract Next.js payload
-  // ------------------------------------
-
-  $('script[id="__NEXT_DATA__"]').each(
-    (_, element) => {
-      const raw = $(element).html();
-
-      if (!raw) return;
-
-      const parsed = parseJsonSafely(raw);
-
-      if (parsed !== null) {
-        embeddedJson.push({
-          type: "next_payload",
-          data: parsed,
-        });
-      }
-    }
-  );
-
-  // ------------------------------------
-  // 4. Extract JSON-LD structured data
-  // ------------------------------------
-
-  $('script[type="application/ld+json"]').each(
-    (_, element) => {
-      const raw = $(element).html();
-
-      if (!raw) return;
-
-      const parsed = parseJsonSafely(raw);
-
-      if (parsed !== null) {
-        embeddedJson.push({
-          type: "json_ld",
-          data: parsed,
-        });
-      }
-    }
-  );
-
-  return embeddedJson;
+  return result;
 }
 
-// ========================================
-// HTML PARSER
-// ========================================
+function extractPublishedDate(
+  $: cheerio.CheerioAPI
+): string | null {
+  const candidates = [
+    $('meta[property="article:published_time"]').attr("content"),
+    $('meta[name="date"]').attr("content"),
+    $('meta[name="publish-date"]').attr("content"),
+    $("time[datetime]").first().attr("datetime"),
+    $('[itemprop="datePublished"]').attr("content"),
+  ];
 
-export function parseOfficialHtml(
-  input: {
-    sourceId: string;
-    sourceName: string;
-    countryCode: string;
-    originalUrl: string;
-    finalUrl: string;
-    retrievedAt: string;
-    html: string;
+  for (const value of candidates) {
+    if (!value) continue;
+
+    const timestamp = Date.parse(value);
+
+    if (!Number.isNaN(timestamp)) {
+      return new Date(timestamp).toISOString();
+    }
   }
-): HtmlParserResult {
-  try {
-    // ------------------------------------
-    // 1. Validate input
-    // ------------------------------------
 
+  return null;
+}
+
+function extractArticleText($: cheerio.CheerioAPI): string {
+  const selectors = [
+    "article",
+    '[itemprop="articleBody"]',
+    ".entry-content",
+    ".post-content",
+    ".article-content",
+    ".elementor-widget-theme-post-content",
+    "main",
+  ];
+
+  for (const selector of selectors) {
+    const element = $(selector).first();
+
+    if (!element.length) continue;
+
+    const text = normalizeText(element.text());
+
+    if (text.length >= 150) {
+      return text;
+    }
+  }
+
+  return normalizeText($("body").text());
+}
+
+export function parseOfficialHtml(input: {
+  sourceId: string;
+  sourceName: string;
+  countryCode: string;
+  originalUrl: string;
+  finalUrl: string;
+  retrievedAt: string;
+  html: string;
+}): HtmlParserResult {
+  try {
     if (!input.html?.trim()) {
       return {
         success: false,
@@ -179,106 +129,59 @@ export function parseOfficialHtml(
       };
     }
 
-    // ------------------------------------
-    // 2. Load HTML
-    // ------------------------------------
-
     const $ = cheerio.load(input.html);
 
-    // ------------------------------------
-    // 3. Extract metadata
-    // ------------------------------------
-
-    const title = normalizeText(
-      $("title").first().text()
-    );
+    const title = normalizeText($("title").first().text());
 
     const description = normalizeText(
       $('meta[name="description"]').attr("content") || ""
     );
 
-    // ------------------------------------
-    // 4. Extract embedded JSON BEFORE
-    //    removing script elements
-    // ------------------------------------
-
-    const embeddedJson = getEmbeddedJson($);
-
-    // ------------------------------------
-    // 5. Extract headings
-    // ------------------------------------
+    const publishedAt = extractPublishedDate($);
+    const embeddedJson = extractEmbeddedJson($);
 
     const headings: string[] = [];
 
     $("h1, h2, h3, h4").each((_, element) => {
-      const heading = normalizeText(
-        $(element).text()
-      );
+      const value = normalizeText($(element).text());
 
-      if (
-        isUsefulText(heading) &&
-        !headings.includes(heading)
-      ) {
-        headings.push(heading);
+      if (value && !headings.includes(value)) {
+        headings.push(value);
       }
     });
 
-    // ------------------------------------
-    // 6. Extract links BEFORE removing
-    //    navigation and other elements
-    // ------------------------------------
-
     const links: ParsedLink[] = [];
+    const sourceHost = new URL(input.finalUrl).hostname.toLowerCase();
 
     $("a[href]").each((_, element) => {
-      const text = normalizeText(
-        $(element).text()
-      );
-
       const href = $(element).attr("href");
+      const text = normalizeText($(element).text());
 
-      if (!href || !isUsefulText(text)) {
-        return;
-      }
+      if (!href || !text) return;
 
       try {
-        const resolvedUrl = new URL(
-          href,
-          input.finalUrl
-        );
+        const resolved = new URL(href, input.finalUrl);
 
-        // Only retain web links.
-        if (
-          resolvedUrl.protocol !== "http:" &&
-          resolvedUrl.protocol !== "https:"
-        ) {
+        if (!["http:", "https:"].includes(resolved.protocol)) {
           return;
         }
 
-        const link: ParsedLink = {
-          text,
-          url: resolvedUrl.toString(),
-          isExternal:
-            resolvedUrl.hostname.toLowerCase() !==
-            new URL(input.finalUrl).hostname.toLowerCase(),
-        };
-
-        const alreadyExists = links.some(
-          (item) => item.url === link.url
-        );
-
-        if (!alreadyExists) {
-          links.push(link);
+        if (!links.some(link => link.url === resolved.toString())) {
+          links.push({
+            text,
+            url: resolved.toString(),
+            isExternal: resolved.hostname.toLowerCase() !== sourceHost,
+          });
         }
       } catch {
-        // Ignore malformed URLs.
+        // Ignore invalid links.
       }
     });
 
-    // ------------------------------------
-    // 7. Remove irrelevant elements
-    // ------------------------------------
+    // Extract the article before removing page elements.
+    const articleText = extractArticleText($);
 
+    // Remove elements that do not contribute useful source content.
     $(
       [
         "script",
@@ -292,28 +195,20 @@ export function parseOfficialHtml(
         "aside",
         "form",
         "button",
+        ".sidebar",
+        ".advertisement",
+        ".ads",
+        ".related-posts",
+        ".comments",
+        ".social-share",
       ].join(",")
     ).remove();
 
-    // ------------------------------------
-    // 8. Extract readable page text
-    // ------------------------------------
-
-    const pageText = normalizeText(
-      $("body").text()
-    );
-
-    // ------------------------------------
-    // 9. Calculate word count
-    // ------------------------------------
+    const pageText = normalizeText($("body").text());
 
     const wordCount = pageText
-      ? pageText.split(/\s+/).filter(Boolean).length
+      ? pageText.split(/\s+/).length
       : 0;
-
-    // ------------------------------------
-    // 10. Return parsed information
-    // ------------------------------------
 
     return {
       success: true,
@@ -324,16 +219,15 @@ export function parseOfficialHtml(
         sourceUrl: input.originalUrl,
         finalUrl: input.finalUrl,
         retrievedAt: input.retrievedAt,
-
         title,
         description,
         headings,
         pageText,
-
         links,
         embeddedJson,
-
         wordCount,
+        publishedAt,
+        articleText,
       },
       message: "Official HTML source parsed successfully.",
     };
@@ -341,10 +235,9 @@ export function parseOfficialHtml(
     return {
       success: false,
       data: null,
-      message:
-        error instanceof Error
-          ? error.message
-          : "Failed to parse official HTML source.",
+      message: error instanceof Error
+        ? error.message
+        : "Failed to parse official HTML source.",
     };
   }
 }

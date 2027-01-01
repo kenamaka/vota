@@ -431,7 +431,7 @@ export async function generateCountryElectionData(
     );
   })
   .slice(0, MAX_DISCOVERED_DOCUMENTS);
-  
+
     for (const source of discoveredSources) {
       if (!documentSources.has(source.url)) {
         documentSources.set(source.url, source);
@@ -494,7 +494,7 @@ export async function generateCountryElectionData(
         addAiDocument(aiDocumentMap, {
           title: parsed.data.title || source.name,
           url: parsed.data.sourceUrl,
-          text: parsed.data.pageText,
+          text: parsed.data.articleText || parsed.data.pageText,
         });
 
         continue;
